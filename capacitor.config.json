@@ -1,0 +1,6 @@
+{
+  "appId": "com.hamidtanhaei.street3d",
+  "appName": "Street 3D",
+  "webDir": "www",
+  "android": { "useLegacyBridge": true }
+}

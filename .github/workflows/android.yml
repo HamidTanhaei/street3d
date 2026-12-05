@@ -1,0 +1,63 @@
+name: Android APK
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ['docs/**', '**/*.md']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: android
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: gradle   # fewer Maven Central downloads (it rate-limits with 429s)
+
+      # ubuntu runners ship the Android SDK (ANDROID_HOME); Gradle fetches missing platforms itself.
+      - name: Accept Android SDK licenses
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+
+      - name: Build web assets and sync into Android project
+        run: |
+          npm ci
+          npm run build:web
+          npx cap sync android
+
+      - name: Build signed APK
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          VERSION_CODE: ${{ github.run_number }}
+          VERSION_NAME: 1.0.${{ github.run_number }}
+        run: |
+          echo "${{ secrets.ANDROID_KEYSTORE_B64 }}" | base64 -d > "$RUNNER_TEMP/street3d.p12"
+          export KEYSTORE_FILE="$RUNNER_TEMP/street3d.p12"
+          cd android
+          chmod +x gradlew
+          ./gradlew --no-daemon assembleRelease || (sleep 60 && ./gradlew --no-daemon assembleRelease)
+          cp app/build/outputs/apk/release/app-release.apk "$GITHUB_WORKSPACE/Street3D.apk"
+
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "v1.0.${{ github.run_number }}" Street3D.apk \
+            --title "Street3D 1.0.${{ github.run_number }}" \
+            --notes "Street 3D prototype. Install Street3D.apk on your phone." \
+            --latest
